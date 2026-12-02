@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a1628">
 <title>Xavier's Weather — 5-Day Forecast Generator</title>
 <link href="https://fonts.googleapis.com" rel="preconnect">
 <link crossorigin href="https://fonts.gstatic.com" rel="preconnect">
@@ -54,9 +56,9 @@ body{
 
 /* ============ THE GRAPHIC ============ */
 #graphic-shell{
-  width:1200px;max-width:100%;
+  width:100%;max-width:1200px;aspect-ratio:1200/630;position:relative;
   box-shadow:0 10px 40px rgba(0,0,0,0.15);
-  border-radius:14px;overflow:hidden;
+  border-radius:14px;overflow:hidden;background:#0a1628;
 }
 #graphic{
   width:1200px;height:630px;
@@ -127,6 +129,39 @@ body{
   color:#1e293b;border:1px solid #e2e8f0;border-radius:8px;padding:12px;resize:vertical;
   line-height:1.5;
 }
+
+/* ============ MOBILE / RESPONSIVE ============ */
+#graphic{position:absolute;top:0;left:0;transform-origin:0 0;}
+.mobile-hint{display:none;font-size:12.5px;color:#64748b;max-width:1200px;width:100%;}
+.edit-panel{display:none;max-width:1200px;width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:0 16px;}
+.edit-panel summary{font-size:15px;font-weight:700;color:#0f172a;padding:14px 0;cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;}
+.edit-panel summary::-webkit-details-marker{display:none;}
+.edit-panel summary::after{content:'▾';color:#64748b;}
+.edit-panel[open] summary::after{content:'▴';}
+.ef-group{border-top:1px solid #e2e8f0;padding:12px 0;}
+.ef-title{font-size:13px;font-weight:700;color:#2563eb;margin-bottom:8px;}
+.ef-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.ef-field{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:#64748b;font-weight:600;}
+.ef-field.full{grid-column:1/-1;}
+.ef-field input,.ef-field textarea{font-family:inherit;font-size:16px;color:#0f172a;border:1px solid #cbd5e1;border-radius:8px;padding:10px;width:100%;background:#f8fafc;}
+.ef-field textarea{min-height:64px;resize:vertical;line-height:1.4;}
+.ef-note{font-size:11.5px;color:#94a3b8;padding-bottom:12px;}
+@media (max-width:760px){
+  body{padding:16px 12px 28px;gap:14px;}
+  .tool-header h1{font-size:20px;}
+  .tool-header p{font-size:12.5px;}
+  .status-bar{font-size:12.5px;padding:9px 12px;}
+  .controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .btn{justify-content:center;min-height:48px;font-size:14px;padding:10px 12px;}
+  #downloadBtn{grid-column:1/-1;font-size:15px;order:-1;}
+  .hint{display:none;}
+  .mobile-hint{display:block;}
+  .edit-panel{display:block;}
+  #graphic-shell{border-radius:10px;}
+  #graphic{pointer-events:none;}
+  .post-panel{padding:14px;}
+  #postText{font-size:16px;min-height:280px;}
+}
 </style>
 </head>
 <body>
@@ -146,6 +181,7 @@ body{
   <button class="btn btn-primary" id="downloadBtn">⬇️ Download PNG</button>
   <button class="btn btn-tertiary" id="copyBtn">📋 Copy Post Text</button>
 </div>
+<div class="mobile-hint">Tip: tap <b>✏️ Edit text</b> under the graphic to change any day, temp, or note. Then save or share the image.</div>
 <div class="hint">Tip: click any text on the graphic below to edit it before downloading — day names, temps, conditions, subhead, and the bottom notes are all editable.</div>
 
 <div id="graphic-shell">
@@ -179,6 +215,11 @@ body{
   </div>
 </div>
 </div>
+
+<details class="edit-panel" id="editPanel">
+  <summary>✏️ Edit text</summary>
+  <div id="editFields"></div>
+</details>
 
 <div class="post-panel">
   <h2>Post Text (auto-generated — edit freely, then copy)</h2>
@@ -365,24 +406,55 @@ document.getElementById('graphic').addEventListener('input', () => {
 
 document.getElementById('refreshBtn').addEventListener('click', loadForecast);
 
+const IS_TOUCH = window.matchMedia('(pointer:coarse)').matches;
+const CAN_SHARE_FILES = (() => {
+  try { return !!(navigator.canShare && navigator.canShare({ files: [new File([''], 't.png', { type: 'image/png' })] })); }
+  catch (e) { return false; }
+})();
+const DL_LABEL = (IS_TOUCH && CAN_SHARE_FILES) ? '📤 Save / Share Image' : '⬇️ Download PNG';
+document.getElementById('downloadBtn').textContent = DL_LABEL;
+
 document.getElementById('downloadBtn').addEventListener('click', async () => {
   const btn = document.getElementById('downloadBtn');
   btn.disabled = true;
   btn.textContent = '⏳ Rendering…';
   try {
     const canvas = await html2canvas(document.getElementById('graphic'), {
-      width: 1200, height: 630, scale: 2, backgroundColor: null, useCORS: true
+      width: 1200, height: 630, scale: 2, backgroundColor: null, useCORS: true,
+      windowWidth: 1200, windowHeight: 630, scrollX: 0, scrollY: 0,
+      onclone: (doc) => {
+        // Render the graphic at full size, outside the scaled/clipped preview shell
+        const g = doc.getElementById('graphic');
+        doc.body.appendChild(g);
+        g.style.cssText += ';position:absolute;left:0;top:0;transform:none;pointer-events:auto;';
+        const sh = doc.getElementById('graphic-shell');
+        if (sh) sh.style.display = 'none';
+      }
     });
+    const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+    const fname = `five_day_forecast_${new Date().toISOString().slice(0,10)}.png`;
+    if (IS_TOUCH && CAN_SHARE_FILES) {
+      try {
+        await navigator.share({ files: [new File([blob], fname, { type: 'image/png' })], title: '5-Day Forecast' });
+        return;
+      } catch (e) {
+        if (e.name === 'AbortError') return; // user closed the share sheet
+        // otherwise fall through to a normal download
+      }
+    }
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    const dateStr = new Date().toISOString().slice(0,10);
-    link.download = `five_day_forecast_${dateStr}.png`;
-    link.href = canvas.toDataURL('image/png');
+    link.download = fname;
+    link.href = url;
+    document.body.appendChild(link);
     link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
   } catch (err) {
-    alert('PNG export failed: ' + err.message);
+    alert('Image export failed: ' + err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = '⬇️ Download PNG';
+    btn.textContent = DL_LABEL;
   }
 });
 
@@ -400,7 +472,72 @@ document.getElementById('copyBtn').addEventListener('click', async () => {
   }
 });
 
+
+// ---------- Responsive scaling: the 1200x630 graphic is scaled to fit the screen ----------
+const shell = document.getElementById('graphic-shell');
+function fitGraphic() {
+  document.getElementById('graphic').style.transform = 'scale(' + (shell.clientWidth / 1200) + ')';
+}
+window.addEventListener('resize', fitGraphic);
+if (window.ResizeObserver) new ResizeObserver(fitGraphic).observe(shell);
+fitGraphic();
+
+// ---------- Mobile edit form (mirrors the editable fields on the graphic) ----------
+function pushEdit(el, value) {
+  el.innerText = value;
+  document.getElementById('graphic').dispatchEvent(new Event('input', { bubbles: true }));
+}
+function efField(label, el, opts = {}) {
+  const wrap = document.createElement('label');
+  wrap.className = 'ef-field' + (opts.full ? ' full' : '');
+  wrap.append(label);
+  const inp = document.createElement(opts.multi ? 'textarea' : 'input');
+  if (!opts.multi) inp.type = 'text';
+  inp.value = el.innerText;
+  inp.addEventListener('input', () => pushEdit(el, inp.value));
+  wrap.append(inp);
+  return wrap;
+}
+function buildEditForm() {
+  const box = document.getElementById('editFields');
+  box.innerHTML = '';
+  const top = document.createElement('div');
+  top.className = 'ef-group';
+  top.innerHTML = '<div class="ef-title">Summary line</div><div class="ef-grid"></div>';
+  top.querySelector('.ef-grid').append(efField('Subhead', document.getElementById('subhead'), { full: true, multi: true }));
+  box.append(top);
+  document.querySelectorAll('.daycol').forEach(col => {
+    const f = col.querySelectorAll('[contenteditable]');
+    const g = document.createElement('div');
+    g.className = 'ef-group';
+    g.innerHTML = '<div class="ef-title"></div><div class="ef-grid"></div>';
+    g.querySelector('.ef-title').textContent = f[0].innerText + ' · ' + f[1].innerText;
+    const grid = g.querySelector('.ef-grid');
+    grid.append(
+      efField('High', f[3]), efField('Low', f[4]),
+      efField('Conditions', f[5], { full: true }),
+      efField('Rain label', f[6]), efField('Icon', f[2])
+    );
+    box.append(g);
+  });
+  const bottom = document.createElement('div');
+  bottom.className = 'ef-group';
+  bottom.innerHTML = '<div class="ef-title">Bottom notes</div><div class="ef-grid"></div>';
+  const bg = bottom.querySelector('.ef-grid');
+  bg.append(efField('Left note', document.getElementById('prepLeft'), { full: true, multi: true }),
+            efField('Right note', document.getElementById('prepRight'), { full: true, multi: true }));
+  box.append(bottom);
+  const note = document.createElement('div');
+  note.className = 'ef-note';
+  note.textContent = 'Editing a line removes its bold highlight. The post text below updates automatically.';
+  box.append(note);
+}
+// rebuild the form whenever new live data is rendered
+const _origRenderGraphic = renderGraphic;
+renderGraphic = function (dp) { _origRenderGraphic(dp); buildEditForm(); };
+
 loadForecast();
+buildEditForm();
 </script>
 </body>
 </html>
